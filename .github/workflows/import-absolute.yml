@@ -1,0 +1,49 @@
+name: Import The Absolute source
+on:
+  push:
+    branches: [main]
+    paths: ['the-absolute-structural-repair-8f325a6.zip']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: absolute-source-import
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and unpack approved archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=the-absolute-structural-repair-8f325a6.zip
+          echo "b3b402bfa15f09a61e1925e284939bf96a4e93a555a6922ce462b3eb0fe98f07  $archive" | sha256sum -c -
+          python3 - <<'PY'
+          import zipfile, pathlib, stat
+          root = pathlib.Path.cwd()
+          with zipfile.ZipFile('the-absolute-structural-repair-8f325a6.zip') as z:
+              assert len(z.infolist()) == 604
+              for item in z.infolist():
+                  p = pathlib.PurePosixPath(item.filename)
+                  assert not p.is_absolute() and '..' not in p.parts and '.git' not in p.parts
+                  assert not stat.S_ISLNK(item.external_attr >> 16)
+                  if item.is_dir():
+                      continue
+                  # Keep the original CI definitions without activating them or requiring workflow-write scope.
+                  if p.parts[:2] == ('.github', 'workflows'):
+                      p = pathlib.PurePosixPath('.github', 'original-workflows', *p.parts[2:])
+                  target = root.joinpath(*p.parts)
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(z.read(item))
+                  if item.external_attr >> 16 & 0o111:
+                      target.chmod(0o755)
+          assert (root / 'package.json').is_file()
+          PY
+          git rm "$archive"
+          git add -A
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Import The Absolute 2.0 repaired source"
+          git push origin HEAD:main
