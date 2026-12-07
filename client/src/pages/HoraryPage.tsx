@@ -1,0 +1,764 @@
+import { useEffect, useRef, useState } from "react";
+import { useProfileSession } from "@/contexts/ProfileSessionContext";
+import { ArrowLeft, Bookmark, Clock3, Loader2, LocateFixed, MapPin, MessageCircle, Moon, Orbit, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
+import { Link } from "wouter";
+import { AIChatBox, type Message } from "@/components/AIChatBox";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { trpc } from "@/lib/trpc";
+import { formatReadingError } from "@/lib/utils";
+import { localDateTime } from "@/lib/transitTime";
+import { HORARY_TOPICS } from "@shared/horary";
+import type { OrreryFilterMode } from "@shared/horaryEvidenceMap";
+import { HoraryReadingExperience } from "@/components/HoraryReadingExperience";
+import {
+  deleteSavedHoraryReading,
+  loadSavedHoraryReadings,
+  saveHoraryReading,
+  type SavedHoraryReading,
+} from "@/lib/horaryHistory";
+import type { HoraryInput, HoraryChart } from "../../../server/horary";
+
+function currentLocalDateTime() {
+  const now = new Date();
+  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const time = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  return { date, time };
+}
+
+type ResolvedPlace = {
+  query: string;
+  label: string;
+  latitude: number;
+  longitude: number;
+  timezone: string;
+};
+
+type HoraryResult = {
+  inputKey: string;
+  chart: HoraryChart;
+  reading: string | null;
+  synthesisStatus: "ai_completed" | "ai_unavailable";
+};
+
+export default function HoraryPage() {
+  const { profile: activeProfile } = useProfileSession();
+  const initialMoment = currentLocalDateTime();
+  const utils = trpc.useUtils();
+
+  const [question, setQuestion] = useState("");
+  const [locationQuery, setLocationQuery] = useState("");
+  const [place, setPlace] = useState<ResolvedPlace | null>(null);
+  const [locatingGps, setLocatingGps] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const [date, setDate] = useState(initialMoment.date);
+  const [time, setTime] = useState(initialMoment.time);
+
+  // Optional advanced house overrides & natal comparison (auto-detected by default)
+  const [overrideSubject, setOverrideSubject] = useState<"auto" | "querent" | "other">("auto");
+  const [overrideSubjectHouse, setOverrideSubjectHouse] = useState("");
+  const [overrideTopicHouse, setOverrideTopicHouse] = useState("");
+
+  const [birthLocationQuery, setBirthLocationQuery] = useState("");
+  const [birthPlace, setBirthPlace] = useState<ResolvedPlace | null>(null);
+  const [includeNatal, setIncludeNatal] = useState(false);
+  const [birthDate, setBirthDate] = useState("");
+  const [birthTime, setBirthTime] = useState("");
+
+  const [horary, setHorary] = useState<HoraryResult | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [filterMode, setFilterMode] = useState<OrreryFilterMode>("relevant");
+  const [selectedWitnessId, setSelectedWitnessId] = useState<string | null>("planet:transit:moon");
+  const [activeParagraphId, setActiveParagraphId] = useState<string | null>(null);
+  const [savedReadings, setSavedReadings] = useState<SavedHoraryReading[]>(() =>
+    loadSavedHoraryReadings()
+  );
+  const [savedCurrentKey, setSavedCurrentKey] = useState<string | null>(null);
+  const [reopenedFromHistory, setReopenedFromHistory] = useState(false);
+
+  const activeChart = useRef<HoraryChart | undefined>(undefined);
+  activeChart.current = horary?.chart;
+
+  const geocode = trpc.hybrid.geocode.useQuery({ query: locationQuery }, { enabled: false, retry: false });
+  const birthGeocode = trpc.hybrid.geocode.useQuery({ query: birthLocationQuery }, { enabled: false, retry: false });
+  const cast = trpc.horary.open.useMutation({
+    onSuccess: (result, input) => {
+      setHorary({ ...result, inputKey: JSON.stringify(input) });
+      setMessages([]);
+      setFilterMode("relevant");
+      setSelectedWitnessId("planet:transit:moon");
+      setActiveParagraphId(null);
+      setSavedCurrentKey(null);
+      setReopenedFromHistory(false);
+    },
+  });
+  const followUp = trpc.horary.followUp.useMutation({
+    onSuccess: (answer, input) => {
+      if (activeChart.current === input.chart) {
+        setMessages(current => [...current, { role: "assistant", content: answer }]);
+      }
+    },
+  });
+
+  const handleSaveCurrentReading = () => {
+    if (!horary) return;
+    const updated = saveHoraryReading({
+      inputKey: horary.inputKey,
+      question: horary.chart.question,
+      location: horary.chart.location,
+      askedAt: horary.chart.askedAt,
+      verdict: horary.chart.traditional.judgment.verdict,
+      hasNatal: Boolean(horary.chart.natalChart),
+      filterMode,
+      selectedWitnessId,
+      activeParagraphId,
+      synthesisStatus: horary.synthesisStatus,
+      reading: horary.reading,
+      chart: horary.chart,
+    });
+    setSavedReadings(updated);
+    setSavedCurrentKey(horary.inputKey);
+  };
+
+  const handleReopenSaved = (entry: SavedHoraryReading) => {
+    setHorary({
+      inputKey: entry.inputKey,
+      chart: entry.chart,
+      reading: entry.reading,
+      synthesisStatus: entry.synthesisStatus,
+    });
+    setFilterMode(entry.filterMode ?? "relevant");
+    setSelectedWitnessId(entry.selectedWitnessId ?? "planet:transit:moon");
+    setActiveParagraphId(entry.activeParagraphId ?? null);
+    setMessages([]);
+    setSavedCurrentKey(entry.inputKey);
+    setReopenedFromHistory(true);
+  };
+
+  const handleDeleteSaved = (id: string) => {
+    setSavedReadings(deleteSavedHoraryReading(id));
+  };
+
+  const applyCurrentMoment = (timezone: string) => {
+    const moment = localDateTime(new Date(), timezone);
+    setDate(moment.date);
+    setTime(moment.time);
+  };
+
+  const resolveCurrentLocation = (silentOnDeny = false) => {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      if (!silentOnDeny) setLocationError("Browser location is unavailable here. Enter your city below.");
+      return;
+    }
+    setLocatingGps(true);
+    setLocationError(null);
+    navigator.geolocation.getCurrentPosition(
+      async position => {
+        try {
+          const data = await utils.hybrid.reverseGeocode.fetch({
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+          });
+          const resolved: ResolvedPlace = { ...data, query: data.label.trim() };
+          setPlace(resolved);
+          setLocationQuery(data.label);
+          applyCurrentMoment(data.timezone);
+        } catch (err) {
+          if (!silentOnDeny) {
+            setLocationError(err instanceof Error ? err.message : "Could not resolve your coordinates. Enter a city instead.");
+          }
+        } finally {
+          setLocatingGps(false);
+        }
+      },
+      () => {
+        setLocatingGps(false);
+        if (!silentOnDeny) {
+          setLocationError("Location permission was declined. Type your city and tap Resolve.");
+        }
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60_000 }
+    );
+  };
+
+  useEffect(() => {
+    resolveCurrentLocation(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const resolvePlace = async (): Promise<ResolvedPlace | null> => {
+    const trimmed = locationQuery.trim();
+    if (trimmed.length < 2) return null;
+    setLocationError(null);
+    const result = await geocode.refetch();
+    if (!result.data) return null;
+    const resolved: ResolvedPlace = { ...result.data, query: result.data.label.trim() };
+    setPlace(resolved);
+    setLocationQuery(result.data.label);
+    return resolved;
+  };
+
+  const resolveBirthPlace = async () => {
+    if (birthLocationQuery.trim().length < 2) return;
+    const result = await birthGeocode.refetch();
+    if (!result.data) return;
+    const resolved = { ...result.data, query: result.data.label.trim() };
+    setBirthPlace(resolved);
+    setBirthLocationQuery(result.data.label);
+  };
+
+  useEffect(() => {
+    if (!activeProfile) return;
+    const resolved = {
+      query: activeProfile.location,
+      label: activeProfile.location,
+      latitude: activeProfile.latitude,
+      longitude: activeProfile.longitude,
+      timezone: activeProfile.timezone,
+    };
+    setIncludeNatal(!activeProfile.birthTimeUnknown);
+    setBirthPlace(resolved);
+    setBirthLocationQuery(activeProfile.location);
+    setBirthDate(activeProfile.date);
+    setBirthTime(activeProfile.birthTimeUnknown ? "" : activeProfile.time);
+  }, [
+    activeProfile?.id,
+    activeProfile?.date,
+    activeProfile?.time,
+    activeProfile?.location,
+    activeProfile?.latitude,
+    activeProfile?.longitude,
+    activeProfile?.timezone,
+    activeProfile?.birthTimeUnknown,
+  ]);
+
+  const locationIsResolved = Boolean(place && place.query === locationQuery.trim());
+  const birthLocationIsResolved = Boolean(birthPlace && birthPlace.query === birthLocationQuery.trim());
+  const hasCompleteNatal = birthLocationIsResolved && birthDate.length === 10 && birthTime.length === 5;
+  const canSubmit =
+    question.trim().length >= 10 &&
+    locationQuery.trim().length >= 2 &&
+    date.length === 10 &&
+    time.length === 5 &&
+    (!includeNatal || hasCompleteNatal) &&
+    !cast.isPending &&
+    !geocode.isFetching;
+
+  const buildCastInput = (resolvedPlace: ResolvedPlace): HoraryInput => ({
+    question: question.trim(),
+    ...(overrideSubject !== "auto" ? { subject: overrideSubject } : {}),
+    ...(overrideSubject === "other" && overrideSubjectHouse ? { subjectHouse: Number(overrideSubjectHouse) } : {}),
+    ...(overrideTopicHouse ? { topicHouse: Number(overrideTopicHouse) } : {}),
+    location: resolvedPlace.label,
+    latitude: resolvedPlace.latitude,
+    longitude: resolvedPlace.longitude,
+    timezone: resolvedPlace.timezone,
+    date,
+    time,
+    ...(includeNatal && hasCompleteNatal && birthPlace
+      ? {
+          natal: {
+            location: birthPlace.label,
+            latitude: birthPlace.latitude,
+            longitude: birthPlace.longitude,
+            timezone: birthPlace.timezone,
+            date: birthDate,
+            time: birthTime,
+          },
+        }
+      : {}),
+  });
+
+  const currentCastInput = place && locationIsResolved ? buildCastInput(place) : null;
+  const resultIsStale = Boolean(
+    horary &&
+      !reopenedFromHistory &&
+      (horary.inputKey !== JSON.stringify(currentCastInput) || (includeNatal && !hasCompleteNatal))
+  );
+
+  const castQuestion = async () => {
+    if (!canSubmit) return;
+    let resolved = place && locationIsResolved ? place : null;
+    if (!resolved) {
+      resolved = await resolvePlace();
+      if (!resolved) return;
+    }
+    const nextInput = buildCastInput(resolved);
+    cast.reset();
+    setHorary(null);
+    setMessages([]);
+    followUp.reset();
+    cast.mutate(nextInput);
+  };
+
+  const sendFollowUp = (content: string) => {
+    if (!horary || resultIsStale || followUp.isPending || !content.trim()) return;
+    const next = [...messages, { role: "user" as const, content: content.trim() }];
+    setMessages(next);
+    followUp.mutate({
+      chart: horary.chart,
+      history: [
+        { role: "user", content: horary.chart.question },
+        ...(horary.reading ? [{ role: "assistant" as const, content: horary.reading }] : []),
+        ...messages.filter((message): message is Extract<Message, { role: "user" | "assistant" }> => message.role !== "system"),
+      ],
+      question: content.trim(),
+    });
+  };
+
+  return (
+    <div className="relative bg-transparent text-slate-100 selection:bg-[#D9B66F]/25">
+      <main className="relative z-10 mx-auto max-w-5xl pb-16 pt-2">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <Link
+            href="/"
+            className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-fuchsia-300/20 bg-white/[0.04] px-3.5 text-xs font-medium text-slate-300 transition-colors hover:border-rose-300/45 hover:text-white"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            Back to Observatory
+          </Link>
+          <Link
+            href="/zodiac-readings"
+            className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-rose-300/35 bg-fuchsia-500/15 px-3.5 text-xs font-semibold text-rose-100 transition-colors hover:bg-fuchsia-500/25"
+          >
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            Twelve Zodiac Sign Readings
+          </Link>
+        </div>
+
+        <header className="mb-7 space-y-2 border-b border-fuchsia-300/15 pb-6">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-rose-300">
+            The Absolute · Horary Chamber
+          </p>
+          <h1 className="max-w-3xl font-serif text-3xl font-semibold leading-tight tracking-tight text-white sm:text-4xl">
+            Ask the question. Let the astrologer read the chart.
+          </h1>
+          <p className="max-w-2xl text-sm leading-6 text-slate-300">
+            Write what you want to know in your own words. The Absolute identifies the subject, turns any required houses, selects the traditional significators, casts the moment chart, and translates the testimony into clear language.
+          </p>
+        </header>
+
+        <section className="grid gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(280px,.75fr)]">
+          <Card className="border-fuchsia-300/20 bg-[#140E24]/92 text-slate-100">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 font-serif text-2xl">
+                <Sparkles className="h-5 w-5 text-cyan-200" />
+                Ask your question
+              </CardTitle>
+              <p className="text-sm leading-6 text-slate-400">
+                One clear, sincere question is all you need—the houses and rulers are determined automatically.
+              </p>
+            </CardHeader>
+
+            <CardContent className="space-y-6">
+              <div className="space-y-2">
+                <Label htmlFor="horary-question" className="text-slate-200">
+                  Your question
+                </Label>
+                <textarea
+                  id="horary-question"
+                  value={question}
+                  onChange={event => setQuestion(event.target.value)}
+                  maxLength={1000}
+                  placeholder="For example: What does this app need to make it complete?"
+                  className="min-h-32 w-full rounded-xl border border-fuchsia-300/20 bg-[#0D0819]/80 px-4 py-3 text-base leading-6 text-white outline-none placeholder:text-slate-500 focus:border-rose-300/50"
+                />
+                {question.trim().length > 0 && question.trim().length < 10 && (
+                  <p className="text-xs text-slate-400">Enter at least 10 characters so the chart question is clear.</p>
+                )}
+              </div>
+
+              <div className="space-y-4 rounded-xl border border-fuchsia-300/15 bg-[#0D0819]/75 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-200">
+                      Location & question time
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      Defaults to your current moment; adjust if you are casting for another time or place.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => resolveCurrentLocation(false)}
+                    disabled={locatingGps}
+                    className="border-white/10 bg-white/[0.04] text-cyan-100 hover:bg-white/[0.08]"
+                  >
+                    {locatingGps ? (
+                      <>
+                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                        Locating
+                      </>
+                    ) : (
+                      <>
+                        <LocateFixed className="mr-1.5 h-3.5 w-3.5" />
+                        Use current location & time
+                      </>
+                    )}
+                  </Button>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="horary-location" className="text-slate-200">
+                    Place where you asked
+                  </Label>
+                  <div className="flex gap-2">
+                    <Input
+                      id="horary-location"
+                      value={locationQuery}
+                      onChange={event => setLocationQuery(event.target.value)}
+                      placeholder="City, region, country"
+                      className="border-fuchsia-300/20 bg-[#0D0819]/80 text-white"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void resolvePlace()}
+                      disabled={geocode.isFetching || locationQuery.trim().length < 2}
+                      className="shrink-0 border-fuchsia-300/20 bg-white/[0.04] text-rose-100 hover:bg-fuchsia-500/15"
+                    >
+                      <MapPin className="mr-2 h-4 w-4" />
+                      {geocode.isFetching ? "Resolving" : "Resolve"}
+                    </Button>
+                  </div>
+                  {locationIsResolved && place && (
+                    <p className="text-xs text-emerald-200">
+                      {place.latitude.toFixed(4)}°, {place.longitude.toFixed(4)}° · {place.timezone}
+                    </p>
+                  )}
+                  {(geocode.error || locationError) && (
+                    <p className="text-xs text-rose-300">{geocode.error?.message || locationError}</p>
+                  )}
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="horary-date" className="text-slate-200">
+                      Local date asked
+                    </Label>
+                    <Input
+                      id="horary-date"
+                      type="date"
+                      value={date}
+                      onChange={event => setDate(event.target.value)}
+                      className="border-fuchsia-300/20 bg-[#0D0819]/80 text-white"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="horary-time" className="text-slate-200">
+                      Local time asked
+                    </Label>
+                    <Input
+                      id="horary-time"
+                      type="time"
+                      value={time}
+                      onChange={event => setTime(event.target.value)}
+                      className="border-fuchsia-300/20 bg-[#0D0819]/80 text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <details className="rounded-xl border border-fuchsia-300/15 bg-white/[0.02] p-4">
+                <summary className="flex cursor-pointer items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-slate-300">
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-amber-200" />
+                  Optional natal comparison & manual house overrides
+                </summary>
+                <div className="mt-4 space-y-5">
+                  <div className="space-y-3 rounded-xl border border-amber-200/15 bg-amber-100/[0.03] p-4">
+                    <div>
+                      <p className="text-xs uppercase tracking-[.18em] text-amber-200">Optional natal layer</p>
+                      <p className="mt-1 text-xs leading-5 text-slate-400">
+                        Compare the question-moment chart against a saved or entered birth chart for added personal context.
+                      </p>
+                    </div>
+                    <label className="flex items-center gap-2 text-sm text-amber-100">
+                      <input
+                        type="checkbox"
+                        checked={includeNatal}
+                        onChange={event => setIncludeNatal(event.target.checked)}
+                      />
+                      Include a natal comparison
+                    </label>
+                    <fieldset disabled={!includeNatal} className="space-y-3 disabled:opacity-50">
+                      <div className="flex gap-2">
+                        <Input
+                          id="birth-location"
+                          value={birthLocationQuery}
+                          onChange={event => setBirthLocationQuery(event.target.value)}
+                          placeholder="Birth city, region, country"
+                          className="border-fuchsia-300/20 bg-[#0D0819]/80 text-white"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => void resolveBirthPlace()}
+                          disabled={birthGeocode.isFetching || birthLocationQuery.trim().length < 2}
+                          className="shrink-0 border-fuchsia-300/20 bg-white/[0.04] text-amber-100 hover:bg-fuchsia-500/15"
+                        >
+                          <MapPin className="mr-2 h-4 w-4" />
+                          {birthGeocode.isFetching ? "Resolving" : "Resolve"}
+                        </Button>
+                      </div>
+                      {birthLocationIsResolved && birthPlace && (
+                        <p className="text-xs text-emerald-200">
+                          {birthPlace.latitude.toFixed(4)}°, {birthPlace.longitude.toFixed(4)}° · {birthPlace.timezone}
+                        </p>
+                      )}
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Input
+                          aria-label="Birth date"
+                          type="date"
+                          value={birthDate}
+                          onChange={event => setBirthDate(event.target.value)}
+                          className="border-fuchsia-300/20 bg-[#0D0819]/80 text-white"
+                        />
+                        <Input
+                          aria-label="Birth time"
+                          type="time"
+                          value={birthTime}
+                          onChange={event => setBirthTime(event.target.value)}
+                          className="border-fuchsia-300/20 bg-[#0D0819]/80 text-white"
+                        />
+                      </div>
+                      {includeNatal && !hasCompleteNatal && (
+                        <p className="text-xs text-amber-200">
+                          Resolve the birth place and enter both birth date and time to enable the natal layer.
+                        </p>
+                      )}
+                    </fieldset>
+                  </div>
+
+                  <div className="space-y-3 rounded-xl border border-fuchsia-300/15 bg-[#0D0819]/75 p-4">
+                    <p className="text-xs uppercase tracking-[.18em] text-slate-300">
+                      Manual house override (experienced astrologers)
+                    </p>
+                    <p className="text-xs leading-5 text-slate-400">
+                      Leave on auto-detect so the astrologer selects the subject, turned houses, and topic houses from your question.
+                    </p>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="horary-subject-override" className="text-xs text-slate-300">
+                          Subject framing
+                        </Label>
+                        <select
+                          id="horary-subject-override"
+                          value={overrideSubject}
+                          onChange={event => setOverrideSubject(event.target.value as "auto" | "querent" | "other")}
+                          className="h-10 w-full rounded-lg border border-fuchsia-300/20 bg-[#0D0819] px-3 text-xs text-slate-100 outline-none focus:border-rose-300/50"
+                        >
+                          <option value="auto">Auto-detect from question</option>
+                          <option value="querent">Querent (House 1)</option>
+                          <option value="other">Another person (turned house)</option>
+                        </select>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <Label htmlFor="horary-topic-override" className="text-xs text-slate-300">
+                          Topic house
+                        </Label>
+                        <select
+                          id="horary-topic-override"
+                          value={overrideTopicHouse}
+                          onChange={event => setOverrideTopicHouse(event.target.value)}
+                          className="h-10 w-full rounded-lg border border-fuchsia-300/20 bg-[#0D0819] px-3 text-xs text-slate-100 outline-none focus:border-rose-300/50"
+                        >
+                          <option value="">Auto-detect from question</option>
+                          {HORARY_TOPICS.map(topic => (
+                            <option key={topic.house} value={topic.house}>
+                              House {topic.house} — {topic.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {overrideSubject === "other" && (
+                      <div className="space-y-1.5">
+                        <Label htmlFor="horary-subject-house-override" className="text-xs text-slate-300">
+                          Other person’s base house
+                        </Label>
+                        <select
+                          id="horary-subject-house-override"
+                          value={overrideSubjectHouse}
+                          onChange={event => setOverrideSubjectHouse(event.target.value)}
+                          className="h-10 w-full rounded-lg border border-fuchsia-300/20 bg-[#0D0819] px-3 text-xs text-slate-100 outline-none focus:border-rose-300/50"
+                        >
+                          <option value="">Infer from question</option>
+                          <option value="3">Sibling — House 3</option>
+                          <option value="4">Mother / parent / family — House 4</option>
+                          <option value="5">Child — House 5</option>
+                          <option value="7">Partner / counterpart — House 7</option>
+                          <option value="10">Father / boss / authority — House 10</option>
+                          <option value="11">Friend / group — House 11</option>
+                          <option value="12">Other / hidden matter — House 12</option>
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </details>
+
+              {cast.error && (
+                <div role="alert" className="rounded-xl border border-rose-300/20 bg-rose-400/[0.08] p-3 text-sm text-rose-200">
+                  {formatReadingError(cast.error)}
+                </div>
+              )}
+
+              <Button
+                type="button"
+                onClick={() => void castQuestion()}
+                disabled={!canSubmit}
+                className="h-11 w-full bg-gradient-to-r from-[#D9B66F] via-[#e4b97c] to-[#e9959e] font-semibold text-slate-950 hover:opacity-95 disabled:opacity-50"
+              >
+                {cast.isPending || geocode.isFetching ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Analyzing question, casting chart, and preparing your reading…
+                  </>
+                ) : (
+                  <>
+                    <Orbit className="mr-2 h-4 w-4" />
+                    Cast chart &amp; read
+                  </>
+                )}
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card className="border-fuchsia-300/20 bg-[#140E24]/92 text-slate-100">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 font-serif text-xl">
+                <Clock3 className="h-5 w-5 text-rose-300" />
+                How the astrologer reads it
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4 text-sm leading-6 text-slate-400">
+              <p>
+                First, the engine examines what your question is genuinely asking—whether it concerns a personal project, career offer, lost object, or another person—and assigns the traditional primary and supporting houses automatically.
+              </p>
+              <p>
+                Next, it calculates Swiss Ephemeris equatorial XYZ coordinates projected into the fixed firmament frame alongside sunrise-anchored Equal Houses, traditional dignities, reception, lunar applications, Lots, and fixed stars.
+              </p>
+              <p className="rounded-xl border border-fuchsia-300/15 bg-[#0D0819]/75 p-3 text-xs leading-5 text-slate-400">
+                Your answer is written in clear, everyday language first, while every planet, house, and degree remains available in the Evidence panel below.
+              </p>
+            </CardContent>
+          </Card>
+        </section>
+
+        {savedReadings.length > 0 && (
+          <section className="mt-6 rounded-2xl border border-fuchsia-300/20 bg-[#140E24]/75 p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Bookmark className="h-4 w-4 text-rose-300" />
+                <h2 className="text-sm font-semibold text-white">
+                  Saved Horary readings ({savedReadings.length})
+                </h2>
+              </div>
+              <p className="text-xs text-slate-400">
+                Reopens the exact illuminated Orrery map and linked witnesses
+              </p>
+            </div>
+            <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {savedReadings.map(item => (
+                <div
+                  key={item.id}
+                  className="flex items-start justify-between gap-2 rounded-xl border border-fuchsia-300/15 bg-[#0D0819]/80 p-3"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleReopenSaved(item)}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <p className="line-clamp-2 text-xs font-medium text-slate-100 hover:text-cyan-200">
+                      {item.question}
+                    </p>
+                    <p className="mt-1 font-mono text-[11px] tabular-nums text-slate-400">
+                      {item.verdict} · {item.hasNatal ? "3 rings" : "2 rings"} ·{" "}
+                      {new Date(item.savedAt).toLocaleDateString()}
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete saved reading: ${item.question}`}
+                    onClick={() => handleDeleteSaved(item.id)}
+                    className="rounded-md p-1.5 text-slate-500 transition hover:bg-white/10 hover:text-rose-300"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {horary && (
+          <section className="mt-8 space-y-8">
+            {resultIsStale && (
+              <p role="status" className="rounded-xl border border-amber-200/30 bg-amber-100/10 p-4 text-sm text-amber-100">
+                You changed the question or chart inputs. The illuminated Orrery and reading below still belong to the previous cast. Cast again to update them; follow-up chat is paused until then.
+              </p>
+            )}
+
+            <HoraryReadingExperience
+              chart={horary.chart}
+              reading={horary.reading}
+              filterMode={filterMode}
+              onFilterModeChange={setFilterMode}
+              selectedWitnessId={selectedWitnessId}
+              onSelectWitness={setSelectedWitnessId}
+              activeParagraphId={activeParagraphId}
+              onSelectParagraph={setActiveParagraphId}
+              onSaveReading={handleSaveCurrentReading}
+              isSaved={savedCurrentKey === horary.inputKey}
+            />
+
+            <Card id="horary-conversation" className="scroll-mt-6 overflow-hidden border-fuchsia-300/20 bg-[#140E24]/92 text-slate-100">
+              <CardHeader className="border-b border-fuchsia-300/15">
+                <CardTitle className="flex items-center gap-2 font-serif text-2xl">
+                  <MessageCircle className="h-5 w-5 text-rose-300" />
+                  Continue with this chart
+                </CardTitle>
+                <p className="text-sm leading-6 text-slate-400">
+                  Ask what a specific testimony means or explore practical next steps. Follow-ups use this exact question chart.
+                </p>
+              </CardHeader>
+              <CardContent className="space-y-3 p-4 sm:p-6">
+                <fieldset disabled={resultIsStale} className="disabled:opacity-50">
+                  <AIChatBox
+                    messages={messages}
+                    onSendMessage={sendFollowUp}
+                    isLoading={followUp.isPending}
+                    height="500px"
+                    placeholder="Ask a follow-up about this horary reading…"
+                    emptyStateMessage="Your horary chart is ready for follow-up questions."
+                    suggestedPrompts={[
+                      "What is the strongest practical next step from this reading?",
+                      "What is the main obstacle or tension to resolve first?",
+                      "What timing or sequence does the chart point toward?",
+                    ]}
+                  />
+                </fieldset>
+                {followUp.error && (
+                  <p role="alert" className="text-sm text-rose-300">
+                    {formatReadingError(followUp.error)}
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          </section>
+        )}
+
+        <footer className="mt-8 flex items-center gap-2 border-t border-white/10 pt-5 text-xs text-slate-600">
+          <Moon className="h-3.5 w-3.5" />
+          A question chart is a distinct horary reading; it does not modify your natal chart.
+        </footer>
+      </main>
+    </div>
+  );
+}
