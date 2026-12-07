@@ -24,6 +24,8 @@ const PLANET_GLYPHS: Record<string, string> = {
   "South Node": "☋",
   Ascendant: "AC",
   Descendant: "DC",
+  Midheaven: "MC",
+  "Imum Coeli": "IC",
 };
 
 const SIGN_GLYPHS: Record<string, string> = {
@@ -133,6 +135,8 @@ export function CompletePlacementsTable({ chart }: { chart: ChartResult }) {
     const list: ChartRow[] = [...chart.movingBodies, ...(chart.minorBodies ?? [])];
     if (chart.ascendant) list.push(chart.ascendant);
     if (chart.descendant) list.push(chart.descendant);
+    if (chart.midheaven) list.push(chart.midheaven);
+    if (chart.imumCoeli) list.push(chart.imumCoeli);
     if (chart.northNode) list.push(chart.northNode);
     if (chart.southNode) list.push(chart.southNode);
     return list;
@@ -149,7 +153,7 @@ export function CompletePlacementsTable({ chart }: { chart: ChartResult }) {
       return allRows.filter(r => ["Chiron", "Ceres", "Pallas", "Juno", "Vesta"].includes(r.name));
     }
     if (filter === "angles") {
-      return allRows.filter(r => ["Ascendant", "Descendant", "North Node", "South Node"].includes(r.name));
+      return allRows.filter(r => ["Ascendant", "Descendant", "Midheaven", "Imum Coeli", "North Node", "South Node"].includes(r.name));
     }
     return allRows;
   }, [allRows, filter]);

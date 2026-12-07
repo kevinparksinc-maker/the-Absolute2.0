@@ -4,6 +4,8 @@ import { BookOpen, Diamond, Layers, Orbit, UserRound, Zap } from "lucide-react";
 import { GuardianDiamondCharts } from "@/components/GuardianDiamondCharts";
 import { ChartWheel } from "@/components/ChartWheel";
 import { CompletePlacementsTable } from "@/components/CompletePlacementsTable";
+import { VedicDivisionalCharts } from "./VedicDivisionalCharts";
+import { ElementalDecanLayer } from "./ElementalDecanLayer";
 import { ChartStrengthOverview } from "@/components/ChartStrengthOverview";
 import type { ChartResult } from "../../../server/astronomy";
 import type { ReadingScope, Worldview } from "../../../server/astrologyCore";
@@ -49,7 +51,7 @@ export function ProfileChartScreen({
   error,
 }: ProfileChartScreenProps) {
   const [chartViewMode, setChartViewMode] = useState<"wheel" | "diamond">("wheel");
-  const [workspaceTab, setWorkspaceTab] = useState<"overview" | "deep">("overview");
+  const [workspaceTab, setWorkspaceTab] = useState<"overview" | "divisions" | "decans" | "deep">("overview");
   const [interpretBody, setInterpretBody] = useState<string | null>(null);
   const [pendingAnchorId, setPendingAnchorId] = useState<string | null>(null);
 
@@ -183,7 +185,7 @@ export function ProfileChartScreen({
           <div
             role="tablist"
             aria-label="Chart workspace layers"
-            className="inline-flex items-center gap-1 self-start rounded-xl border border-fuchsia-300/20 bg-[#0D0819] p-1 sm:self-auto"
+            className="inline-flex flex-wrap items-center gap-1 self-start rounded-xl border border-fuchsia-300/20 bg-[#0D0819] p-1 sm:self-auto"
           >
             <button
               type="button"
@@ -199,6 +201,10 @@ export function ProfileChartScreen({
               <Orbit size={14} aria-hidden="true" />
               <span>Chart &amp; Strengths</span>
             </button>
+            {([ ["divisions", "Divisional Charts"], ["decans", "36 Decans"] ] as const).map(([tab, label]) => (
+              <button key={tab} type="button" role="tab" aria-selected={workspaceTab === tab}
+                onClick={() => setWorkspaceTab(tab)} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${workspaceTab === tab ? "bg-[#D9B66F] text-slate-950" : "text-slate-300"}`}>{label}</button>
+            ))}
             <button
               type="button"
               role="tab"
@@ -231,6 +237,10 @@ export function ProfileChartScreen({
 
           <ChartStrengthOverview chart={chart} onInspectMethod={handleInspectMethod} />
         </div>
+      ) : workspaceTab === "divisions" ? (
+        <VedicDivisionalCharts chart={chart} />
+      ) : workspaceTab === "decans" ? (
+        <ElementalDecanLayer chart={chart} />
       ) : (
         <Suspense
           fallback={

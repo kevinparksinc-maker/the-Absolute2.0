@@ -24,6 +24,8 @@ const PLANET_COLORS: Record<string, string> = {
   "South Node": "#FBBF24",
   Ascendant: "#67E8F9",
   Descendant: "#F0ABFC",
+  Midheaven: "#F5C451",
+  "Imum Coeli": "#A78BFA",
 };
 
 const ZODIAC_ELEMENTS: Array<{
@@ -142,6 +144,8 @@ const shortName = (name: string) =>
     ? "ASC"
     : name === "Descendant"
     ? "DSC"
+    : name === "Midheaven" ? "MC"
+    : name === "Imum Coeli" ? "IC"
     : name.slice(0, 2).toUpperCase();
 
 const normalize = (value: number) => ((value % 360) + 360) % 360;
@@ -385,7 +389,7 @@ export function ChartWheel({ chart }: { chart: ChartResult }) {
 
   const natalRows = useMemo(
     () =>
-      [...chart.movingBodies, chart.ascendant, chart.descendant, chart.northNode, chart.southNode].filter(
+      [...chart.movingBodies, chart.ascendant, chart.descendant, chart.midheaven, chart.imumCoeli, chart.northNode, chart.southNode].filter(
         (row): row is ChartRow => Boolean(row)
       ),
     [chart]
@@ -1516,6 +1520,8 @@ export function ChartWheel({ chart }: { chart: ChartResult }) {
       <div className="mt-4 grid grid-cols-2 gap-2 border-t border-white/10 pt-3 font-mono text-[11px] text-slate-300 tabular-nums sm:grid-cols-4">
         <span>{chart.ascendant ? `ASC ${chart.ascendant.display}` : "ASC · God View"}</span>
         <span>{chart.descendant ? `DSC ${chart.descendant.display}` : "DSC · Unavailable"}</span>
+        <span>{chart.midheaven ? `MC ${chart.midheaven.display}` : "MC · Unavailable"}</span>
+        <span>{chart.imumCoeli ? `IC ${chart.imumCoeli.display}` : "IC · Unavailable"}</span>
         <span>NN {chart.northNode.display}</span>
         <span>SN {chart.southNode.display}</span>
       </div>

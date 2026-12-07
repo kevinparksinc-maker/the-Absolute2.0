@@ -351,6 +351,7 @@ function buildEvidenceSheet(chart: ChartResult, mode: ReadingMode) {
       ? rowLine(chart.descendant)
       : "- Descendant: not calculated",
     ...(chart.midheaven ? [rowLine(chart.midheaven)] : []),
+    ...(chart.imumCoeli ? [rowLine(chart.imumCoeli)] : []),
     "",
     "Lunar nodes (mean nodes are always retrograde, so that carries no meaning):",
     rowLine(chart.northNode),
@@ -391,6 +392,7 @@ function knownPoints(chart: ChartResult) {
     chart.ascendant,
     chart.descendant,
     chart.midheaven,
+    chart.imumCoeli,
     chart.northNode,
     chart.southNode,
     ...chart.frozenStars,

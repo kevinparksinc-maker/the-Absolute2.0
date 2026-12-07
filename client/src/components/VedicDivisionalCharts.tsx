@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { ChartResult } from "../../../server/astronomy";
-import { trpc } from "@/lib/trpc";
+import { buildDivisionalCharts } from "../../../server/astrologyKnowledge/vedic/divisionalCharts";
 
 const DIVISIONS = ["D1", "D2", "D3", "D9", "D10"] as const;
 const HOUSE_REGIONS = [
@@ -37,7 +37,14 @@ function VedicDiamond({ houses, division }: { houses: HouseData[]; division: str
 /** Profile chart already exists. Query only projects its natal positions. */
 export function VedicDivisionalCharts({ chart }: { chart: ChartResult }) {
   const [selected, setSelected] = useState<(typeof DIVISIONS)[number]>("D1");
-  const { data, isLoading, error } = trpc.vedic.divisionalCharts.useQuery({ chart }, { retry: false });
+  const { data, error } = useMemo(() => {
+    if (!chart.ascendant || !Number.isFinite(chart.ascendant.longitude)) return { data: [], error: "An exact natal Ascendant is required. Switch to Agent View." };
+    try {
+      return { data: buildDivisionalCharts({ ascendantLongitude: chart.ascendant.longitude,
+        planets: [...chart.movingBodies, chart.northNode, chart.southNode].map(p => ({ name: p.name, longitude: p.longitude })),
+        d1HouseCusps: chart.houses }), error: null };
+    } catch (e) { return { data: [], error: e instanceof Error ? e.message : "Divisional projection failed" }; }
+  }, [chart]);
   const active = data?.find(item => item.division === selected);
   return (
     <section aria-label="Vedic divisional charts" className="rounded-2xl border border-amber-400/30 bg-slate-950/70 p-4 space-y-4">
@@ -50,8 +57,7 @@ export function VedicDivisionalCharts({ chart }: { chart: ChartResult }) {
           className={`rounded-lg border px-3 py-2 text-sm ${selected === division ? "border-amber-400 bg-amber-400/20 text-amber-100" : "border-white/20 text-slate-300"}`}
           onClick={() => setSelected(division)}>{division}</button>)}
       </div>
-      {isLoading && <p className="text-sm text-slate-300">Deriving divisional charts from your natal positions…</p>}
-      {error && <p role="alert" className="text-sm text-rose-300">Unable to derive charts: {error.message}</p>}
+      {error && <p role="alert" className="text-sm text-rose-300">Unable to derive charts: {error}</p>}
       {active && <>
         <div className="space-y-1">
           <h3 className="font-semibold text-amber-100">{active.division} — {active.name}</h3>

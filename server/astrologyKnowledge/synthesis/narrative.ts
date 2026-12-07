@@ -292,7 +292,7 @@ async function generate(
           ? `- Ascendant (How the world immediately feels you): ${canonicalChart.ascendant.display} (House 1)`
           : null,
         ...personaMatrix
-          .filter(p => !/Ascendant|Descendant|Midheaven/i.test(p.planet))
+          .filter(p => !/Ascendant|Descendant|Midheaven|Imum Coeli/i.test(p.planet))
           .map(p => {
             const ruled = ruledMap.get(p.planet) ?? [];
             const ruledNote = ruled.length ? ` (rules H${ruled.join(",H")})` : "";
