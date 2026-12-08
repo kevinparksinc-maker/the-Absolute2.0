@@ -4,8 +4,6 @@ import { BookOpen, Diamond, Layers, Orbit, UserRound, Zap } from "lucide-react";
 import { GuardianDiamondCharts } from "@/components/GuardianDiamondCharts";
 import { ChartWheel } from "@/components/ChartWheel";
 import { CompletePlacementsTable } from "@/components/CompletePlacementsTable";
-import { VedicDivisionalCharts } from "./VedicDivisionalCharts";
-import { ElementalDecanLayer } from "./ElementalDecanLayer";
 import { ChartStrengthOverview } from "@/components/ChartStrengthOverview";
 import type { ChartResult } from "../../../server/astronomy";
 import type { ReadingScope, Worldview } from "../../../server/astrologyCore";
@@ -30,6 +28,12 @@ const TechniqueAuditDashboard = lazy(() =>
 );
 const FixedStarIntensityVisualizer = lazy(() =>
   import("@/components/FixedStarIntensityVisualizer").then(m => ({ default: m.FixedStarIntensityVisualizer }))
+);
+const VedicDivisionalCharts = lazy(() =>
+  import("@/components/VedicDivisionalCharts").then(m => ({ default: m.VedicDivisionalCharts }))
+);
+const ElementalDecanLayer = lazy(() =>
+  import("@/components/ElementalDecanLayer").then(m => ({ default: m.ElementalDecanLayer }))
 );
 
 export type ProfileChartScreenProps = {
@@ -201,10 +205,34 @@ export function ProfileChartScreen({
               <Orbit size={14} aria-hidden="true" />
               <span>Chart &amp; Strengths</span>
             </button>
-            {([ ["divisions", "Divisional Charts"], ["decans", "36 Decans"] ] as const).map(([tab, label]) => (
-              <button key={tab} type="button" role="tab" aria-selected={workspaceTab === tab}
-                onClick={() => setWorkspaceTab(tab)} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${workspaceTab === tab ? "bg-[#D9B66F] text-slate-950" : "text-slate-300"}`}>{label}</button>
-            ))}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={workspaceTab === "divisions"}
+              onClick={() => setWorkspaceTab("divisions")}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                workspaceTab === "divisions"
+                  ? "bg-gradient-to-r from-[#D9B66F] via-[#e4b97c] to-[#e9959e] text-slate-950"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              <Diamond size={14} aria-hidden="true" />
+              <span>Divisional Charts</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={workspaceTab === "decans"}
+              onClick={() => setWorkspaceTab("decans")}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                workspaceTab === "decans"
+                  ? "bg-gradient-to-r from-[#D9B66F] via-[#e4b97c] to-[#e9959e] text-slate-950"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              <Layers size={14} aria-hidden="true" />
+              <span>36 Decans</span>
+            </button>
             <button
               type="button"
               role="tab"
@@ -238,9 +266,25 @@ export function ProfileChartScreen({
           <ChartStrengthOverview chart={chart} onInspectMethod={handleInspectMethod} />
         </div>
       ) : workspaceTab === "divisions" ? (
-        <VedicDivisionalCharts chart={chart} />
+        <Suspense
+          fallback={
+            <p role="status" className="rounded-2xl border border-fuchsia-300/20 bg-[#140E24]/92 p-6 text-sm text-slate-300">
+              Deriving Vedic divisional charts…
+            </p>
+          }
+        >
+          <VedicDivisionalCharts chart={chart} />
+        </Suspense>
       ) : workspaceTab === "decans" ? (
-        <ElementalDecanLayer chart={chart} />
+        <Suspense
+          fallback={
+            <p role="status" className="rounded-2xl border border-fuchsia-300/20 bg-[#140E24]/92 p-6 text-sm text-slate-300">
+              Loading 36 elemental-family decans…
+            </p>
+          }
+        >
+          <ElementalDecanLayer chart={chart} />
+        </Suspense>
       ) : (
         <Suspense
           fallback={

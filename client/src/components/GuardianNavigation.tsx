@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { Menu, Stars, X } from "lucide-react";
+import { Download, Menu, Stars, X } from "lucide-react";
 import { PROFILE_TABS } from "@/config/profileNavigation";
 import { searchDirectory } from "@/config/appDirectory";
 import { AccountControl } from "./AccountControl";
+import { useAuth } from "@/_core/hooks/useAuth";
 import "./GuardianNavigation.css";
 
 export function GuardianNavigation() {
+  const { user } = useAuth();
+  const canUseOwnerTools = import.meta.env.DEV || user?.role === "admin";
   const [path] = useLocation();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -108,6 +111,17 @@ export function GuardianNavigation() {
             >
               Explore all tools →
             </Link>
+            {canUseOwnerTools && (
+              <a
+                href="/api/download-zip?force=1"
+                download="the-absolute-astrology.zip"
+                onClick={() => setOpen(false)}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#D9B66F]/40 bg-[#D9B66F]/12 px-3.5 text-xs font-semibold text-[#FDE68A] hover:border-[#D9B66F]/65 hover:bg-[#D9B66F]/20"
+              >
+                <Download size={14} aria-hidden="true" />
+                <span>Download latest ZIP</span>
+              </a>
+            )}
           </div>
           <div className="mx-auto grid max-w-5xl gap-7 sm:grid-cols-2 lg:grid-cols-3">
             {groups.map(group => (

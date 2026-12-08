@@ -109,10 +109,13 @@ export function elementalDecanAtLongitude(longitude: number) {
   const decanNumber = index % 3 + 1;
   const subSign = ELEMENTAL_DECAN_SIGNS[Math.floor(index / 3)][index % 3];
   const ruler = ELEMENTAL_SIGN_RULERS[subSign];
-  return { index: index + 1, sign, decanNumber, subSign, ruler,
+  return {
+    index: index + 1, sign, decanNumber, subSign, ruler,
     start: index * 10, end: (index + 1) * 10,
-    label: `${sign} decan ${decanNumber}: ${subSign} / ${ruler}` };
+    label: `${sign} decan ${decanNumber}: ${subSign} / ${ruler}`,
+  };
 }
+
 export const ELEMENTAL_DECANS = Array.from({ length: 36 }, (_, index) => elementalDecanAtLongitude(index * 10));
 export const DECANS = ELEMENTAL_DECANS.map(decan => decan.label);
 

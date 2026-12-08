@@ -2,7 +2,6 @@ import { CHALDEAN_FACES, elementalDecanAtLongitude, normalizeLongitude, ZODIAC_S
 import { PLANET_CANON_RECORDS, SIGN_CANON_RECORDS } from "./planetsAndSigns";
 import type { DecanCanonRecord } from "./types";
 
-
 const DECAN_DOCTRINE: Array<{
   title: string;
   themes: [string, string, string];

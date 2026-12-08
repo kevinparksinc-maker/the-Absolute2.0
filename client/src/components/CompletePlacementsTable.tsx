@@ -94,6 +94,8 @@ const PLANET_DESCRIPTIONS: Record<string, string> = {
   "South Node": "Your innate masteries from the past and comfort zones to balance.",
   Ascendant: "Your personal presence, rising outlook, and the lens through which you meet life.",
   Descendant: "The qualities you meet through partners, mirrors, and intimate relationships.",
+  Midheaven: "Your visible public calling, reputation, vocation, and highest outward direction.",
+  "Imum Coeli": "Your private foundations, ancestry, emotional roots, and inner sanctuary.",
 };
 
 function getSignFromLongitude(lon: number): string {

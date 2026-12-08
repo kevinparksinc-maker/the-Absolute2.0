@@ -14,6 +14,9 @@ export function equatorialMeridianAngles(jdUt: number, eastLongitude: number) {
   const centuries = days / 36525;
   const gmst = 280.46061837 + 360.98564736629 * days + 0.000387933 * centuries ** 2 - centuries ** 3 / 38710000;
   const midheaven = normalizeDegrees(gmst + eastLongitude);
-  return { midheaven, imumCoeli: normalizeDegrees(midheaven + 180),
-    model: "equatorial-mean-meridian-of-date-v1" as const };
+  return {
+    midheaven,
+    imumCoeli: normalizeDegrees(midheaven + 180),
+    model: "equatorial-mean-meridian-of-date-v1" as const,
+  };
 }

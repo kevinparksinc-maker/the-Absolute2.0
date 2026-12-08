@@ -328,11 +328,11 @@ export function FixedStarIntensityVisualizer({
     if (chart.ascendant) {
       list.push({ name: "Ascendant", longitude: chart.ascendant.longitude, house: 1 });
     }
-    if (chart.imumCoeli) {
-      list.push({ name: "Imum Coeli", longitude: chart.imumCoeli.longitude, house: chart.imumCoeli.house });
-    }
     if (chart.midheaven) {
       list.push({ name: "Midheaven", longitude: chart.midheaven.longitude, house: chart.midheaven.house });
+    }
+    if (chart.imumCoeli) {
+      list.push({ name: "Imum Coeli", longitude: chart.imumCoeli.longitude, house: chart.imumCoeli.house });
     }
     if (chart.northNode) {
       list.push({ name: "North Node", longitude: chart.northNode.longitude, house: chart.northNode.house });
